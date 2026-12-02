@@ -1,0 +1,6 @@
+apiVersion: v2
+name: skyreserve
+description: SkyReserve – Direct European Flight Booking Portal (M7011E Group 8)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

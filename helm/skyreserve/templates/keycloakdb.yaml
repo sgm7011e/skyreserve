@@ -1,0 +1,99 @@
+# =====================================================================
+# Keycloak Postgres – StatefulSet + Services + PVC
+# =====================================================================
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: keycloakdb-pvc
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ .Values.keycloakDb.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.keycloakDb.storage }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: keycloakdb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: keycloakdb
+spec:
+  serviceName: "keycloakdb-internal"
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloakdb
+  template:
+    metadata:
+      labels:
+        app: keycloakdb
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.keycloakDb.image }}
+          securityContext:
+            appArmorProfile:
+              type: Unconfined
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+          env:
+            - name: TZ
+              value: {{ .Values.keycloakDb.timezone | quote }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data
+          envFrom:
+            - secretRef:
+                name: keycloakdb-secret
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - {{ .Values.keycloakDb.user | quote }}
+                - -d
+                - {{ .Values.keycloakDb.database | quote }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - mountPath: /var/lib/postgresql/data
+              name: keycloakdb-storage
+      volumes:
+        - name: keycloakdb-storage
+          persistentVolumeClaim:
+            claimName: keycloakdb-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloakdb-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: keycloakdb
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    app: keycloakdb
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloakdb-internal
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  selector:
+    app: keycloakdb
+  ports:
+    - port: 5432
+      targetPort: 5432

@@ -1,0 +1,93 @@
+# =====================================================================
+# Backend Deployment + Service
+# =====================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: backend
+spec:
+  replicas: {{ .Values.backend.replicas }}
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      initContainers:
+        # Wait for Keycloak to be reachable before starting the backend
+        # so that JWT key fetching doesn't fail on first request.
+        - name: wait-for-keycloak
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until wget -qO- http://keycloak:8080/health/ready > /dev/null 2>&1; do
+                echo "Waiting for Keycloak..."; sleep 5;
+              done
+      containers:
+        - name: backend
+          image: {{ .Values.backend.image }}
+          imagePullPolicy: {{ .Values.backend.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.backend.port }}
+          env:
+            - name: DISABLE_AUTH
+              value: {{ .Values.backend.disableAuth | quote }}
+            - name: KEYCLOAK_URL
+              value: "https://{{ .Values.keycloakDomain }}"
+            - name: KEYCLOAK_INTERNAL_URL
+              value: "http://keycloak:8080"
+            - name: KEYCLOAK_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            - name: KEYCLOAK_AUDIENCE
+              value: {{ .Values.backend.keycloakAudience | quote }}
+            - name: INSECURE
+              value: {{ .Values.backend.insecure | quote }}
+            - name: TZ
+              value: {{ .Values.appDb.timezone | quote }}
+          envFrom:
+            - secretRef:
+                name: backend-secret
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.backend.port }}
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.backend.port }}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "500m"
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: backend
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.backend.port }}
+      targetPort: {{ .Values.backend.port }}
+  selector:
+    app: backend

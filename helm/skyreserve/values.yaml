@@ -1,0 +1,72 @@
+# =========================================================
+# SkyReserve Helm values – Group 8
+# Override sensitive values with --set or a secrets file.
+# =========================================================
+
+domain: group-8-m7011e-ltu.se
+keycloakDomain: keycloak.group-8-m7011e-ltu.se
+email: group8@ltu.se
+certIssuer: letsencrypt-prod
+
+# ----------------------------------------------------------
+# App Postgres (skyreserve DB)
+# ----------------------------------------------------------
+appDb:
+  image: postgres:16
+  storageClassName: local-path
+  storage: 5Gi
+  timezone: Europe/Stockholm
+  database: skyreserve
+  user: skyreserve_user
+  password: "skyreserve_pass"   # CHANGE before deploying!
+
+# ----------------------------------------------------------
+# Keycloak Postgres
+# ----------------------------------------------------------
+keycloakDb:
+  image: postgres:16
+  storageClassName: local-path
+  storage: 5Gi
+  timezone: Europe/Stockholm
+  database: keycloak
+  user: keycloak
+  password: "keycloak_db_pass"   # CHANGE before deploying!
+
+# ----------------------------------------------------------
+# Keycloak
+# ----------------------------------------------------------
+keycloak:
+  image: quay.io/keycloak/keycloak:23.0
+  replicas: 1
+  adminUser: admin
+  adminPassword: "admin_k8s_pass"   # CHANGE before deploying!
+  realm: skyreserve
+  resources:
+    limits:
+      cpu: "2"
+      memory: 1536Mi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+# ----------------------------------------------------------
+# Backend
+# ----------------------------------------------------------
+backend:
+  image: skyreserve-backend:latest   # Or <dockerhub-user>/skyreserve-backend:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  port: 8000
+  duffelApiKey: ""   # Set via --set backend.duffelApiKey=... or secrets file
+  keycloakAudience: skyreserve-api
+  disableAuth: "false"
+  insecure: "false"
+
+# ----------------------------------------------------------
+# Frontend
+# ----------------------------------------------------------
+frontend:
+  image: skyreserve-frontend:latest   # Or <dockerhub-user>/skyreserve-frontend:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  port: 80

@@ -1,0 +1,102 @@
+# =====================================================================
+# App Postgres – StatefulSet + Services + PVC
+# (follows 08-postgresql and 12-keycloak/keycloak-chart conventions)
+# =====================================================================
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: appdb-pvc
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ .Values.appDb.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.appDb.storage }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: appdb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: appdb
+spec:
+  serviceName: "appdb-internal"
+  replicas: 1
+  selector:
+    matchLabels:
+      app: appdb
+  template:
+    metadata:
+      labels:
+        app: appdb
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.appDb.image }}
+          securityContext:
+            appArmorProfile:
+              type: Unconfined
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+          env:
+            - name: TZ
+              value: {{ .Values.appDb.timezone | quote }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data
+          envFrom:
+            - secretRef:
+                name: appdb-secret
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - {{ .Values.appDb.user | quote }}
+                - -d
+                - {{ .Values.appDb.database | quote }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          volumeMounts:
+            - mountPath: /var/lib/postgresql/data
+              name: appdb-storage
+      volumes:
+        - name: appdb-storage
+          persistentVolumeClaim:
+            claimName: appdb-pvc
+---
+# ClusterIP for backend to connect
+apiVersion: v1
+kind: Service
+metadata:
+  name: appdb-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: appdb
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    app: appdb
+---
+# Headless service for StatefulSet DNS
+apiVersion: v1
+kind: Service
+metadata:
+  name: appdb-internal
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  selector:
+    app: appdb
+  ports:
+    - port: 5432
+      targetPort: 5432

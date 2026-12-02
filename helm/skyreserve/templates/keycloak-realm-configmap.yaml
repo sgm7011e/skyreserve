@@ -1,0 +1,11 @@
+# =====================================================================
+# Keycloak realm ConfigMap – mounts realm-export.json for --import-realm
+# =====================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm-config
+  namespace: {{ .Release.Namespace }}
+data:
+  realm-export.json: |
+{{ .Files.Get "files/realm-export.json" | indent 4 }}

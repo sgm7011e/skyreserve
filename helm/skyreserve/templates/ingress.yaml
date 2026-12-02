@@ -1,0 +1,51 @@
+# =====================================================================
+# Main Ingress – group-8-m7011e-ltu.se
+#
+#   /api  → backend:8000
+#   /     → frontend:80
+#
+# Follows 07-k3s-deploy-applications + 12-keycloak conventions.
+# =====================================================================
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: skyreserve
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.certIssuer }}
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: {{ .Values.domain }}
+      http:
+        paths:
+          # Backend API — must come before / so Traefik matches it first
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: {{ .Values.backend.port }}
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: {{ .Values.backend.port }}
+          # Frontend SPA – catch-all
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - {{ .Values.domain }}
+      secretName: skyreserve-prod-tls
