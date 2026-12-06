@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -26,13 +26,16 @@ class Booking(Base):
     __tablename__ = "bookings"
 
     id = Column(Integer, primary_key=True, index=True)
-    booking_ref = Column(String(12), unique=True, index=True, nullable=False)
+    booking_ref = Column(String(12), index=True, nullable=False)  # Shared across bundled legs & passengers
     flight_id = Column(Integer, ForeignKey("flights.id"), nullable=True)  # null for live Duffel bookings
     user_id = Column(String(64), index=True, nullable=False)
     passenger_name = Column(String(100), nullable=False)
     passenger_email = Column(String(100), nullable=False)
+    passport_number = Column(String(30), nullable=True)
     seat_number = Column(String(5), nullable=False)
     status = Column(String(20), default="CONFIRMED", nullable=False)   # CONFIRMED, CANCELLED, FAILED
+    checked_in = Column(Boolean, default=False, nullable=False)
+    checked_in_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     # Snapshot route details for live Duffel bookings (no local Flight row)
@@ -40,6 +43,8 @@ class Booking(Base):
     origin = Column(String(3), nullable=True)
     destination = Column(String(3), nullable=True)
     departure_time = Column(DateTime, nullable=True)
+    arrival_time = Column(DateTime, nullable=True)
+    trip_type = Column(String(20), nullable=True)  # ONE-WAY, OUTBOUND, RETURN
 
     # Duffel correlation IDs — null when running in mock/fallback mode
     duffel_offer_id = Column(String(100), nullable=True)   # from Duffel search result

@@ -64,20 +64,22 @@ def seed_database(db: Session, force: bool = False):
     first_flight = db.query(Flight).first()
     if first_flight:
         demo_booking1 = Booking(
-            booking_ref="BK-DEMO-01",
+            booking_ref="BK-DEMO01",
             flight_id=first_flight.id,
             user_id="user-darren-001",
             passenger_name="Darren Chai",
             passenger_email="darren@gmail.com",
+            passport_number="SE8800112",
             seat_number="1A",
             status="CONFIRMED"
         )
         demo_booking2 = Booking(
-            booking_ref="BK-DEMO-02",
+            booking_ref="BK-DEMO02",
             flight_id=first_flight.id,
             user_id="user-xena-002",
             passenger_name="Xena Lim",
             passenger_email="xena@gmail.com",
+            passport_number="SG9900221",
             seat_number="1B",
             status="CONFIRMED"
         )

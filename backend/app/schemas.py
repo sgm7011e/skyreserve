@@ -25,16 +25,63 @@ class FlightDetailResponse(FlightResponse):
     booked_seats: List[str] = []
     all_seats: List[str] = []
 
+
+class RoundTripOfferResponse(BaseModel):
+    id: str
+    duffel_offer_id: Optional[str] = None
+    outbound: FlightResponse
+    return_flight: FlightResponse
+    total_price_sek: float
+    available_seats: int
+
 class BookingCreateRequest(BaseModel):
     flight_id: int | str
     passenger_name: str
     passenger_email: str
+    passport_number: str
     seat_number: str
     duffel_offer_id: Optional[str] = None   # supplied by frontend when in live Duffel mode
     flight_number: Optional[str] = None
     origin: Optional[str] = None
     destination: Optional[str] = None
     departure_time: Optional[datetime] = None
+    arrival_time: Optional[datetime] = None
+    trip_type: Optional[str] = "ONE-WAY"
+
+
+class BatchBookingPassenger(BaseModel):
+    passenger_name: str
+    passenger_email: str
+    passport_number: str
+    seat_number: str
+
+
+class BatchBookingLeg(BaseModel):
+    flight_id: int | str
+    duffel_offer_id: Optional[str] = None
+    flight_number: Optional[str] = None
+    origin: Optional[str] = None
+    destination: Optional[str] = None
+    departure_time: Optional[datetime] = None
+    arrival_time: Optional[datetime] = None
+    trip_type: str = "ONE-WAY"
+    passengers: List[BatchBookingPassenger]
+
+
+class BatchBookingCreateRequest(BaseModel):
+    legs: List[BatchBookingLeg]
+
+
+class CheckInLookupRequest(BaseModel):
+    booking_ref: str
+    last_name: str
+
+
+class CheckInConfirmRequest(BaseModel):
+    booking_ref: str
+    last_name: str
+    booking_ids: Optional[List[int]] = None
+
 
 class BookingResponse(BaseModel):
     id: int
@@ -44,10 +91,15 @@ class BookingResponse(BaseModel):
     origin: str
     destination: str
     departure_time: datetime
+    arrival_time: Optional[datetime] = None
+    trip_type: Optional[str] = "ONE-WAY"
     passenger_name: str
     passenger_email: str
+    passport_number: Optional[str] = None
     seat_number: str
     status: str
+    checked_in: bool = False
+    checked_in_at: Optional[datetime] = None
     created_at: datetime
     duffel_offer_id: Optional[str] = None
     duffel_order_id: Optional[str] = None
