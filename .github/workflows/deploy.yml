@@ -1,0 +1,63 @@
+name: Build, Push & Update Helm Tags
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'helm/**'
+      - '**.md'
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  build-and-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Backend image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/skyreserve-backend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/skyreserve-backend:latest
+
+      - name: Build and push Frontend image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/skyreserve-frontend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/skyreserve-frontend:latest
+
+      - name: Update image tags in helm/skyreserve/values.yaml
+        run: |
+          sed -i "s|image:.*skyreserve-backend.*|image: ${{ env.IMAGE_PREFIX }}/skyreserve-backend:${{ github.sha }}|g" helm/skyreserve/values.yaml
+          sed -i "s|image:.*skyreserve-frontend.*|image: ${{ env.IMAGE_PREFIX }}/skyreserve-frontend:${{ github.sha }}|g" helm/skyreserve/values.yaml
+
+      - name: Commit updated Helm values
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add helm/skyreserve/values.yaml
+          git diff --staged --quiet || git commit -m "chore(cd): bump image tags to ${{ github.sha }} [skip ci]"
+          git push
