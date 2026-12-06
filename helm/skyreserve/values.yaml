@@ -53,7 +53,7 @@ keycloak:
 # Backend
 # ----------------------------------------------------------
 backend:
-  image: skyreserve-backend:latest   # Or <dockerhub-user>/skyreserve-backend:latest
+  image: ghcr.io/sgm7011e/skyreserve-backend:ac6e7b3fcc1483a7cfc382a3901476bb8cf73fb6
   imagePullPolicy: IfNotPresent
   replicas: 1
   port: 8000
@@ -66,7 +66,7 @@ backend:
 # Frontend
 # ----------------------------------------------------------
 frontend:
-  image: skyreserve-frontend:latest   # Or <dockerhub-user>/skyreserve-frontend:latest
+  image: ghcr.io/sgm7011e/skyreserve-frontend:ac6e7b3fcc1483a7cfc382a3901476bb8cf73fb6
   imagePullPolicy: IfNotPresent
   replicas: 1
   port: 80
