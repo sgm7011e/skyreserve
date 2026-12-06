@@ -23,41 +23,28 @@
 ---
 config:
   flowchart:
-    nodeSpacing: 60
-    rankSpacing: 90
+    nodeSpacing: 70
+    rankSpacing: 100
 ---
 flowchart LR
-    Client([Client Browser]) -->|HTTPS| Ingress[NGINX Ingress Controller<br/>TLS + Path Routing]
+    Client([Client Browser]) -->|HTTPS| Ingress[NGINX Ingress + TLS]
 
     subgraph K3s["K3s Cluster — namespace: skyreserve (group-8-m7011e-ltu.se)"]
         direction LR
         Ingress -->|/| Frontend[Frontend<br/>React SPA · Deployed]
         Ingress -->|/api| Backend[Backend API<br/>Python FastAPI · Deployed]
-        Ingress -->|keycloak subdomain| Keycloak[Keycloak<br/>OIDC / JWT Auth · Deployed]
+        Ingress -->|keycloak subdomain| Keycloak[Keycloak<br/>OIDC / JWT · Deployed]
 
-        Frontend -->|REST / JSON| Backend
-        Frontend <-->|OAuth2 / OIDC| Keycloak
-        Backend -->|JWKS Validation| Keycloak
-
-        Backend -->|SQL / TCP 5432| AppDB[(appdb<br/>PostgreSQL · Deployed)]
-        Keycloak -->|SQL / TCP 5432| KCDB[(keycloakdb<br/>PostgreSQL · Deployed)]
+        Backend -->|JWKS Token Check| Keycloak
+        Backend -->|SQL :5432| AppDB[(appdb<br/>PostgreSQL · Deployed)]
+        Keycloak -->|SQL :5432| KCDB[(keycloakdb<br/>PostgreSQL · Deployed)]
     end
 
-    subgraph External["External Services"]
-        Duffel[Duffel Flight API]
-    end
-
-    Backend -->|HTTPS REST| Duffel
+    Backend -->|HTTPS REST| Duffel[Duffel Flight API<br/>External]
 
     subgraph GitOps["CI/CD & GitOps (Active)"]
         direction LR
         GH[GitHub Actions] -->|Push Images| GHCR[GHCR Registry]
-        Argo[Argo CD] -->|Auto-Sync Helm| K3s
-        GHCR -.->|Pull Images| K3s
-    end
-
-    subgraph GitOps["CI/CD & GitOps (Active)"]
-        GH[GitHub Actions] -->|Push Images| GHCR[GHCR Registry]
-        Argo[Argo CD] -->|Auto-Sync Helm| K3s
-        GHCR -.->|Pull Images| K3s
+        Argo[Argo CD] -->|Sync Helm Chart| Backend
+        GHCR -.->|Pull Images| Backend
     end
