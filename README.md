@@ -27,13 +27,13 @@ flowchart LR
 
     subgraph K3s["K3s Cluster — namespace: skyreserve (group-8-m7011e-ltu.se)"]
         direction LR
-        Ingress -->|/| Frontend[Frontend<br/>Port 80 · Deployed]
-        Ingress -->|/api, /health| Backend[Backend API<br/>Python 3.11 FastAPI :8000 · Deployed<br/>Flights · Bookings · Check-In]
-        Ingress -->|keycloak subdomain| Keycloak[Keycloak 23.0<br/>OIDC / JWT · Deployed]
+        Ingress -->|/| Frontend[Frontend<br/>Port 80]
+        Ingress -->|/api, /health| Backend[Backend API<br/>Python 3.11 FastAPI :8000<br/>Flights · Bookings · Check-In]
+        Ingress -->|keycloak subdomain| Keycloak[Keycloak 23.0<br/>OIDC / JWT]
 
         Backend -->|JWKS RS256 Check| Keycloak
-        Backend -->|SQL :5432| AppDB[(appdb<br/>PostgreSQL 16 · Deployed)]
-        Keycloak -->|SQL :5432| KCDB[(keycloakdb<br/>PostgreSQL 16 · Deployed)]
+        Backend -->|SQL :5432| AppDB[(appdb<br/>PostgreSQL 16)]
+        Keycloak -->|SQL :5432| KCDB[(keycloakdb<br/>PostgreSQL 16)]
     end
 
     Backend -->|HTTPS REST v2| Duffel[Duffel Flight API<br/>External]
