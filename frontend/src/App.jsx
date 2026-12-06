@@ -722,7 +722,7 @@ export default function App() {
           <span className="brand-logo">✈️</span>
           <div>
             <div className="brand-title">SkyReserve</div>
-            <div className="brand-subtitle">Penile test</div>
+            <div className="brand-subtitle">Direct European Flight Portal</div>
           </div>
         </div>
 
