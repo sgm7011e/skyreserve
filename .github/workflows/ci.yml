@@ -1,0 +1,17 @@
+name: CI Build
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Backend Docker Image
+        run: docker build -t skyreserve-backend ./backend
+
+      - name: Build Frontend Docker Image
+        run: docker build -t skyreserve-frontend ./frontend
