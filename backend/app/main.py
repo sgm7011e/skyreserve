@@ -24,8 +24,8 @@ from app.schemas import (
     MessageResponse
 )
 
-NAME_REGEX = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{1,79}$")
-EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+NAME_REGEX = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ' -]{2,80}$")
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PASSPORT_REGEX = re.compile(r"^[A-Z0-9]{5,20}$")
 from app.auth import get_current_user
 from app.seed import seed_database, ALL_SEATS
