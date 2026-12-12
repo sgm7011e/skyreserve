@@ -246,6 +246,38 @@ export default function App() {
     return res.json();
   };
 
+  // REQ2: Automatically refresh seat availability every 5 seconds
+  useEffect(() => {
+    if (!modalOpen || !selectedOutbound) return;
+
+    let active = true;
+    let refreshing = false;
+
+    const interval = setInterval(async () => {
+      if (refreshing) return;
+      refreshing = true;
+
+      try {
+        const details = await fetchFlightDetails(selectedOutbound);
+        if (active) setOutboundDetails(details);
+
+        if (selectedReturn) {
+          const details = await fetchFlightDetails(selectedReturn);
+          if (active) setReturnDetails(details);
+        }
+      } catch (err) {
+        console.error('Seat refresh failed:', err);
+      } finally {
+        refreshing = false;
+      }
+    }, 5000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [modalOpen, selectedOutbound, selectedReturn]);
+
   // Check if the current signed-in user already holds a confirmed seat on a flight
   const getUserOwnBookingOnFlight = (flight) => {
     if (!flight) return null;
