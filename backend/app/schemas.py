@@ -100,6 +100,10 @@ class BookingResponse(BaseModel):
     status: str
     checked_in: bool = False
     checked_in_at: Optional[datetime] = None
+    flight_status: str = "SCHEDULED"     # SCHEDULED, CHECKIN_OPEN, ONGOING, COMPLETED, CANCELLED, FAILED
+    can_checkin: bool = False
+    can_cancel: bool = True
+    checkin_opens_at: Optional[datetime] = None
     created_at: datetime
     duffel_offer_id: Optional[str] = None
     duffel_order_id: Optional[str] = None

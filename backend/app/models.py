@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Boolean
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Boolean, Index, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -52,7 +52,17 @@ class Booking(Base):
 
     flight = relationship("Flight", back_populates="bookings")
 
-    # Ensure a seat cannot be booked twice on the same flight when active
+    # Enforce one active (CONFIRMED) seat per flight at the database level
     __table_args__ = (
-        # Note: In SQLite and Postgres, we also enforce this at transactional level
+        Index(
+            "uq_active_flight_seat",
+            "flight_number",
+            "origin",
+            "destination",
+            "departure_time",
+            "seat_number",
+            unique=True,
+            sqlite_where=text("status = 'CONFIRMED'"),
+            postgresql_where=text("status = 'CONFIRMED'"),
+        ),
     )

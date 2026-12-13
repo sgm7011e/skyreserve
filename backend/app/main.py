@@ -1,11 +1,21 @@
 import re
 import uuid
+import logging
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, text, and_, or_
+
+logger = logging.getLogger(__name__)
+STOCKHOLM_TZ = ZoneInfo("Europe/Stockholm")
+
+
+def _now_local() -> datetime:
+    return datetime.now(STOCKHOLM_TZ).replace(tzinfo=None)
 
 from app.database import engine, Base, get_db
 from app.models import Flight, Booking
@@ -74,6 +84,17 @@ def _ensure_booking_schema():
     with engine.begin() as conn:
         for stmt in statements:
             conn.execute(text(stmt))
+
+    # Create partial unique index to enforce one CONFIRMED seat per flight at DB level
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_flight_seat "
+                "ON bookings (flight_number, origin, destination, departure_time, seat_number) "
+                "WHERE status = 'CONFIRMED';"
+            ))
+    except Exception as exc:
+        logger.warning("Could not create uq_active_flight_seat index (may contain legacy duplicates): %s", exc)
 
 
 @app.on_event("startup")
@@ -146,6 +167,36 @@ def _confirmed_bookings_for_flight(
     ).all()
 
 
+def _compute_flight_lifecycle(
+    status_val: str,
+    dep: datetime,
+    arr: Optional[datetime],
+    checked_in: bool,
+) -> tuple[str, bool, bool, Optional[datetime]]:
+    """
+    Compute lifecycle state for a booking:
+    Returns (flight_status, can_checkin, can_cancel, checkin_opens_at).
+    - Check-in opens 24h before departure and closes at departure.
+    - Past/ongoing flights cannot be checked in or cancelled.
+    """
+    now = _now_local()
+    arr_dt = arr or (dep + timedelta(hours=2))
+    checkin_opens_at = dep - timedelta(hours=24)
+
+    if status_val == "CANCELLED":
+        return ("CANCELLED", False, False, None)
+    if status_val == "FAILED":
+        return ("FAILED", False, False, None)
+
+    if now >= arr_dt:
+        return ("COMPLETED", False, False, checkin_opens_at)
+    if now >= dep:
+        return ("ONGOING", False, False, checkin_opens_at)
+    if now >= checkin_opens_at:
+        return ("CHECKIN_OPEN", not checked_in, True, checkin_opens_at)
+    return ("SCHEDULED", False, True, checkin_opens_at)
+
+
 def _booking_to_response(b: Booking) -> BookingResponse:
     if b.flight is not None:
         fn = b.flight.flight_number
@@ -159,6 +210,14 @@ def _booking_to_response(b: Booking) -> BookingResponse:
         dest = b.destination or ""
         dep = b.departure_time or b.created_at
         arr = b.arrival_time
+
+    is_checked_in = bool(b.checked_in)
+    flight_status, can_checkin, can_cancel, checkin_opens_at = _compute_flight_lifecycle(
+        status_val=b.status,
+        dep=dep,
+        arr=arr,
+        checked_in=is_checked_in,
+    )
 
     return BookingResponse(
         id=b.id,
@@ -175,8 +234,12 @@ def _booking_to_response(b: Booking) -> BookingResponse:
         passport_number=b.passport_number,
         seat_number=b.seat_number,
         status=b.status,
-        checked_in=bool(b.checked_in),
+        checked_in=is_checked_in,
         checked_in_at=b.checked_in_at,
+        flight_status=flight_status,
+        can_checkin=can_checkin,
+        can_cancel=can_cancel,
+        checkin_opens_at=checkin_opens_at,
         created_at=b.created_at,
         duffel_offer_id=b.duffel_offer_id,
         duffel_order_id=b.duffel_order_id,
@@ -367,6 +430,18 @@ def _reserve_legs(
     if not legs:
         raise HTTPException(status_code=400, detail="At least one flight leg is required.")
 
+    now_local = _now_local()
+
+    # Pre-acquire sorted PostgreSQL advisory locks on all flights in the batch to prevent
+    # deadlocks and eliminate concurrent double-booking races on live Duffel + mock flights.
+    if engine.name == "postgresql":
+        lock_keys = sorted({
+            f"{(leg.flight_number or '').strip()}|{(leg.origin or '').strip().upper()}|{(leg.destination or '').strip().upper()}|{_to_naive_dt(leg.departure_time)}|{leg.flight_id}"
+            for leg in legs
+        })
+        for lkey in lock_keys:
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": lkey})
+
     prepared_legs = []
     # Step 1: Validate every leg and every passenger before mutating DB or calling Duffel
     for leg in legs:
@@ -385,7 +460,7 @@ def _reserve_legs(
             resp_flight_number = (leg.flight_number or "DIRECT")[:20]
             resp_origin = (leg.origin or "")[:3].upper()
             resp_destination = (leg.destination or "")[:3].upper()
-            resp_departure = _to_naive_dt(leg.departure_time) or datetime.utcnow()
+            resp_departure = _to_naive_dt(leg.departure_time) or now_local
             resp_arrival = _to_naive_dt(leg.arrival_time)
         else:
             local_flight_id = int(raw_flight_id)
@@ -405,6 +480,18 @@ def _reserve_legs(
             resp_destination = flight.destination
             resp_departure = flight.departure_time
             resp_arrival = flight.arrival_time
+
+        if resp_departure <= now_local:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Flight {resp_flight_number} has already departed and can no longer be booked."
+            )
+
+        if engine.name == "postgresql":
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+                {"k": f"flight:{resp_flight_number}|{resp_origin}|{resp_destination}|{resp_departure.isoformat()}"},
+            )
 
         existing_confirmed = _confirmed_bookings_for_flight(
             db=db,
@@ -521,7 +608,14 @@ def _reserve_legs(
             flight.available_seats -= count
             decremented_flights.append((flight, count))
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="One of the selected seats was just reserved by another passenger. Please choose another seat."
+        )
     for b in created_bookings:
         db.refresh(b)
 
@@ -714,25 +808,52 @@ def confirm_checkin(
     current_user: UserProfile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Check in selected (or all confirmed) passengers/flights under a Booking Reference."""
+    """Check in selected (or all eligible) passengers/flights within the 24h pre-departure window."""
     rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name)
     target_ids = set(payload.booking_ids) if payload.booking_ids else None
 
-    eligible = [
+    confirmed_targets = [
         b for b in rows
         if b.status == "CONFIRMED" and (target_ids is None or b.id in target_ids)
     ]
-    if not eligible:
+    if not confirmed_targets:
         raise HTTPException(
             status_code=400,
             detail="No confirmed flights available to check in for this booking."
         )
 
-    now = datetime.utcnow()
+    now = _now_local()
+    eligible: List[Booking] = []
+    reasons: List[str] = []
+
+    for b in confirmed_targets:
+        dep = b.flight.departure_time if b.flight is not None else (b.departure_time or b.created_at)
+        arr = b.flight.arrival_time if b.flight is not None else b.arrival_time
+        flight_status, can_checkin, _, opens_at = _compute_flight_lifecycle(
+            b.status, dep, arr, bool(b.checked_in)
+        )
+        if can_checkin:
+            eligible.append(b)
+        elif flight_status == "COMPLETED":
+            reasons.append(f"Flight {b.flight_number or ''} has already completed.")
+        elif flight_status == "ONGOING":
+            reasons.append(f"Flight {b.flight_number or ''} is currently ongoing and check-in has closed.")
+        elif flight_status == "SCHEDULED" and opens_at is not None:
+            reasons.append(
+                f"Check-in for {b.flight_number or 'this flight'} opens 24 hours before departure ({opens_at.strftime('%Y-%m-%d %H:%M')})."
+            )
+        elif b.checked_in:
+            reasons.append(f"Seat {b.seat_number} on {b.flight_number or 'flight'} is already checked in.")
+
+    if not eligible:
+        raise HTTPException(
+            status_code=400,
+            detail=reasons[0] if reasons else "No flights are currently eligible for check-in."
+        )
+
     for b in eligible:
-        if not b.checked_in:
-            b.checked_in = True
-            b.checked_in_at = now
+        b.checked_in = True
+        b.checked_in_at = now
     db.commit()
 
     for b in rows:
@@ -748,9 +869,7 @@ def cancel_booking(
 ):
     """
     Cancel a booking and restore the seat to available inventory.
-
-    If a Duffel order ID is stored, the cancellation is forwarded to Duffel
-    (Saga compensation) before the local record is updated.
+    Past or ongoing flights cannot be cancelled.
     """
     booking = db.query(Booking).filter(Booking.id == booking_id).first()
     if not booking:
@@ -765,6 +884,16 @@ def cancel_booking(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: You can only cancel your own bookings",
         )
+
+    dep = booking.flight.departure_time if booking.flight is not None else (booking.departure_time or booking.created_at)
+    arr = booking.flight.arrival_time if booking.flight is not None else booking.arrival_time
+    flight_status, _, can_cancel, _ = _compute_flight_lifecycle(
+        booking.status, dep, arr, bool(booking.checked_in)
+    )
+    if not can_cancel:
+        if flight_status == "COMPLETED":
+            raise HTTPException(status_code=400, detail="Cannot cancel a flight that has already completed.")
+        raise HTTPException(status_code=400, detail="Cannot cancel an ongoing flight that has already departed.")
 
     # Saga compensation: cancel at Duffel if we have an unshared order ID
     if booking.duffel_order_id:

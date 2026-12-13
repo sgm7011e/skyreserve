@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 from app.models import Flight, Booking
+
+STOCKHOLM_TZ = ZoneInfo("Europe/Stockholm")
 
 SEAT_ROWS = [str(r) for r in range(1, 11)]
 SEAT_COLS = ["A", "B", "C", "D"]
@@ -31,7 +34,7 @@ def seed_database(db: Session, force: bool = False):
         db.query(Flight).delete()
         db.commit()
 
-    base_date = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    base_date = datetime.now(STOCKHOLM_TZ).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
     flight_seq = 100
 
     for day_offset in range(0, 7):

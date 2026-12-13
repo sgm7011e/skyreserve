@@ -487,6 +487,12 @@ export default function App() {
         ]);
         setOutboundDetails(outDet);
         if (retDet) setReturnDetails(retDet);
+        // Clear any selected seat that was just claimed by another passenger
+        setPassengers((prev) => prev.map((p) => ({
+          ...p,
+          outboundSeat: outDet?.booked_seats.includes(p.outboundSeat) ? '' : p.outboundSeat,
+          returnSeat: retDet?.booked_seats.includes(p.returnSeat) ? '' : p.returnSeat,
+        })));
         return;
       }
 
@@ -624,6 +630,26 @@ export default function App() {
   };
 
   const priceLabel = (flight) => `${flight.price_sek} SEK`;
+
+  const getFlightLifecycleBadge = (b) => {
+    const st = b.flight_status || b.status;
+    if (st === 'CANCELLED') {
+      return { label: 'CANCELLED', bg: '#fee2e2', color: '#dc2626', border: '#dc2626' };
+    }
+    if (st === 'COMPLETED') {
+      return { label: 'COMPLETED ✓', bg: '#f1f5f9', color: '#475569', border: '#94a3b8' };
+    }
+    if (st === 'ONGOING') {
+      return { label: 'IN FLIGHT (ONGOING) ✈️', bg: '#e0e7ff', color: '#3730a3', border: '#4f46e5' };
+    }
+    if (b.checked_in) {
+      return { label: 'CHECKED IN ✓', bg: '#dcfce7', color: '#15803d', border: '#16a34a' };
+    }
+    if (st === 'CHECKIN_OPEN') {
+      return { label: 'CHECK-IN OPEN', bg: '#fef3c7', color: '#b45309', border: '#2563eb' };
+    }
+    return { label: 'SCHEDULED', bg: '#e0f2fe', color: '#0369a1', border: '#2563eb' };
+  };
 
   const renderFlightCard = (flight, mode = 'one-way') => {
     const ownBooking = getUserOwnBookingOnFlight(flight);
@@ -863,25 +889,27 @@ export default function App() {
                       {checkinResults.length} bundled ticket{checkinResults.length > 1 ? 's' : ''}
                     </div>
                   </div>
-                  {checkinResults.some(b => b.status === 'CONFIRMED' && !b.checked_in) && (
+                  {checkinResults.some(b => b.can_checkin) && (
                     <button
                       className="btn-primary"
                       disabled={checkinConfirming}
                       onClick={() => handleConfirmCheckin(null)}
                     >
-                      {checkinConfirming ? 'Checking In...' : 'Check In All Passengers & Flights'}
+                      {checkinConfirming ? 'Checking In...' : 'Check In Eligible Flights'}
                     </button>
                   )}
                 </div>
 
                 <div className="bookings-list">
-                  {checkinResults.map(b => (
+                  {checkinResults.map(b => {
+                    const badge = getFlightLifecycleBadge(b);
+                    return (
                     <div
                       key={b.id}
                       className="booking-ticket"
                       style={{
-                        borderLeftColor: b.checked_in ? '#16a34a' : b.status === 'CANCELLED' ? '#dc2626' : '#2563eb',
-                        opacity: b.status === 'CANCELLED' ? 0.6 : 1,
+                        borderLeftColor: badge.border,
+                        opacity: b.status === 'CANCELLED' || b.flight_status === 'COMPLETED' ? 0.72 : 1,
                       }}
                     >
                       <div style={{ flex: 1 }}>
@@ -899,10 +927,10 @@ export default function App() {
                             fontWeight: 700,
                             padding: '0.15rem 0.55rem',
                             borderRadius: 9999,
-                            background: b.checked_in ? '#dcfce7' : b.status === 'CONFIRMED' ? '#fef3c7' : '#fee2e2',
-                            color: b.checked_in ? '#15803d' : b.status === 'CONFIRMED' ? '#b45309' : '#dc2626',
+                            background: badge.bg,
+                            color: badge.color,
                           }}>
-                            {b.checked_in ? 'CHECKED IN ✓' : b.status === 'CONFIRMED' ? 'READY FOR CHECK-IN' : b.status}
+                            {badge.label}
                           </span>
                         </div>
 
@@ -936,10 +964,15 @@ export default function App() {
                               <strong>{formatTime(b.checked_in_at)}</strong>
                             </div>
                           )}
+                          {!b.checked_in && b.flight_status === 'SCHEDULED' && b.checkin_opens_at && (
+                            <div style={{ gridColumn: '1 / -1', color: '#64748b', fontSize: '0.8rem' }}>
+                              Check-in opens 24h before departure: <strong>{formatDate(b.checkin_opens_at)} at {formatTime(b.checkin_opens_at)}</strong>
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {b.status === 'CONFIRMED' && !b.checked_in && (
+                      {b.can_checkin ? (
                         <button
                           className="btn-primary"
                           style={{ height: '38px', padding: '0 1rem', whiteSpace: 'nowrap' }}
@@ -948,9 +981,18 @@ export default function App() {
                         >
                           Check In
                         </button>
+                      ) : !b.checked_in && b.status === 'CONFIRMED' && (
+                        <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          {b.flight_status === 'COMPLETED'
+                            ? 'Flight completed'
+                            : b.flight_status === 'ONGOING'
+                              ? 'Flight ongoing'
+                              : 'Opens 24h prior'}
+                        </span>
                       )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
             )}
@@ -1491,7 +1533,7 @@ export default function App() {
                     return groups;
                   }, {})
                 ).map(([ref, items]) => {
-                  const hasConfirmed = items.some(b => b.status === 'CONFIRMED');
+                  const hasActiveUpcoming = items.some(b => b.status === 'CONFIRMED' && b.flight_status !== 'COMPLETED');
                   const sample = items[0];
                   return (
                     <div
@@ -1511,7 +1553,7 @@ export default function App() {
                             ({items.length} ticket{items.length > 1 ? 's' : ''})
                           </span>
                         </div>
-                        {hasConfirmed && (
+                        {hasActiveUpcoming && (
                           <button
                             className="btn-secondary"
                             style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
@@ -1523,13 +1565,15 @@ export default function App() {
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                        {items.map(b => (
+                        {items.map(b => {
+                          const badge = getFlightLifecycleBadge(b);
+                          return (
                           <div
                             key={b.id}
                             className="booking-ticket"
                             style={{
-                              opacity: b.status === 'CANCELLED' ? 0.6 : 1,
-                              borderLeftColor: b.checked_in ? '#16a34a' : b.status === 'CANCELLED' ? '#dc2626' : '#2563eb',
+                              opacity: b.status === 'CANCELLED' || b.flight_status === 'COMPLETED' ? 0.7 : 1,
+                              borderLeftColor: badge.border,
                               padding: '0.9rem 1rem',
                             }}
                           >
@@ -1540,23 +1584,11 @@ export default function App() {
                                   fontWeight: 700,
                                   padding: '0.15rem 0.5rem',
                                   borderRadius: 9999,
-                                  background: b.status === 'CONFIRMED' ? '#dcfce7' : '#fee2e2',
-                                  color: b.status === 'CONFIRMED' ? '#15803d' : '#dc2626'
+                                  background: badge.bg,
+                                  color: badge.color,
                                 }}>
-                                  {b.status}
+                                  {badge.label}
                                 </span>
-                                {b.checked_in && (
-                                  <span style={{
-                                    fontSize: '0.7rem',
-                                    fontWeight: 700,
-                                    padding: '0.15rem 0.5rem',
-                                    borderRadius: 9999,
-                                    background: '#dcfce7',
-                                    color: '#15803d',
-                                  }}>
-                                    CHECKED IN ✓
-                                  </span>
-                                )}
                                 {b.trip_type && (
                                   <span style={{
                                     fontSize: '0.7rem',
@@ -1612,13 +1644,18 @@ export default function App() {
                               )}
                             </div>
 
-                            {b.status === 'CONFIRMED' && (
+                            {b.can_cancel ? (
                               <button className="btn-cancel" onClick={() => handleCancelBooking(b.id)}>
                                 Cancel
                               </button>
+                            ) : b.status === 'CONFIRMED' && (
+                              <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                {b.flight_status === 'ONGOING' ? 'In Flight' : 'Completed'}
+                              </span>
                             )}
                           </div>
-                        ))}
+                        );
+                        })}
                       </div>
                     </div>
                   );

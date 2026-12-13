@@ -8,11 +8,17 @@ import os
 import time
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import List, Optional, Dict, Any, Tuple
 
 import httpx
 
 logger = logging.getLogger(__name__)
+STOCKHOLM_TZ = ZoneInfo("Europe/Stockholm")
+
+
+def _now_local() -> datetime:
+    return datetime.now(STOCKHOLM_TZ).replace(tzinfo=None)
 
 DUFFEL_BASE = "https://api.duffel.com"
 DUFFEL_VERSION = "v2"
@@ -243,7 +249,9 @@ class DuffelAdapter:
             if mapped:
                 results.append(mapped)
 
-        # Chronological departure order (earliest flight first)
+        # Chronological departure order (earliest flight first), excluding already-departed flights
+        now_local = _now_local()
+        results = [f for f in results if f["departure_time"] > now_local]
         results.sort(key=lambda f: f["departure_time"])
         return results
 
@@ -254,7 +262,8 @@ class DuffelAdapter:
         from app.models import Flight
         from sqlalchemy import func as sqlfunc
 
-        query = db.query(Flight)
+        now_local = _now_local()
+        query = db.query(Flight).filter(Flight.departure_time > now_local)
         if origin:
             query = query.filter(Flight.origin == origin.upper().strip())
         if destination:
@@ -340,7 +349,9 @@ class DuffelAdapter:
                 "available_seats": 40,
             })
 
-        # Sort cheapest first, then earliest outbound departure
+        # Filter out flights whose outbound leg already departed, then sort cheapest first
+        now_local = _now_local()
+        results = [item for item in results if item["outbound"]["departure_time"] > now_local]
         results.sort(key=lambda item: (item["total_price_sek"], item["outbound"]["departure_time"]))
         return results[:30]
 
