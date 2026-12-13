@@ -53,7 +53,7 @@ keycloak:
 # Backend
 # ----------------------------------------------------------
 backend:
-  image: ghcr.io/sgm7011e/skyreserve-backend:88c48773cfcc53b98c881b2e62c288bc420cdf2a
+  image: ghcr.io/sgm7011e/skyreserve-backend:08312f8bcd17b5a71a01eb8837b68b18664b2dd2
   imagePullPolicy: IfNotPresent
   replicas: 1
   port: 8000
@@ -66,7 +66,7 @@ backend:
 # Frontend
 # ----------------------------------------------------------
 frontend:
-  image: ghcr.io/sgm7011e/skyreserve-frontend:88c48773cfcc53b98c881b2e62c288bc420cdf2a
+  image: ghcr.io/sgm7011e/skyreserve-frontend:08312f8bcd17b5a71a01eb8837b68b18664b2dd2
   imagePullPolicy: IfNotPresent
   replicas: 1
   port: 80
