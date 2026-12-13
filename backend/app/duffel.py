@@ -123,8 +123,12 @@ def _extract_duffel_error(response: httpx.Response) -> str:
             except Exception:
                 pass
 
-        if code in ("offer_expired", "offer_no_longer_available") or "expired" in msg.lower():
-            messages.append("This flight offer has expired. Please click Search Flights to refresh prices.")
+        if code == "airline_internal":
+            messages.append("This airline's test connector returned an internal error in Duffel Sandbox. Please pick another airline (e.g. BA, IB, LH, D8, or ZZ).")
+        elif code in ("offer_expired", "offer_no_longer_available", "offer_request_already_booked") or "expired" in msg.lower():
+            messages.append("This flight offer has expired or was just booked. Please click Search Flights to refresh availability.")
+        elif code == "price_changed":
+            messages.append("This airline's fare just updated. Please click Search Flights and try again.")
         elif field in ("given_name", "family_name") or "name" in field:
             messages.append(f"{pax_prefix}Invalid passenger name ({msg}). Use letters only, e.g. 'Darren Chai'.")
         elif "email" in code or "email" in field or "email" in msg.lower():
@@ -206,6 +210,20 @@ class DuffelAdapter:
                 )
                 r.raise_for_status()
                 offers = r.json().get("data", {}).get("offers", [])
+                # In Duffel test sandbox, Travelport SK consistently fails orders with 502 airline_internal.
+                # Filter SK out when other working airlines exist on the route.
+                if self.token and self.token.startswith("duffel_test_") and offers:
+                    non_sk = [
+                        o for o in offers
+                        if (o.get("owner") or {}).get("iata_code") != "SK"
+                        and (
+                            ((o.get("slices") or [{}])[0].get("segments") or [{}])[0]
+                            .get("operating_carrier", {})
+                            .get("iata_code")
+                        ) != "SK"
+                    ]
+                    if non_sk:
+                        offers = non_sk
                 for offer in offers:
                     self._cache_offer(offer)
                 return offers
@@ -471,58 +489,110 @@ class DuffelAdapter:
                             "passenger_ids": [p["id"] for p in odata.get("passengers", [])],
                         }
 
-                duffel_pax_ids = offer_meta["passenger_ids"]
-                if len(duffel_pax_ids) < pax_count:
-                    return None, "Airline offer passenger count mismatch. Please click Search Flights again."
+                def _build_order_body(sel_offer_id: str, meta: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+                    duffel_pax_ids = meta["passenger_ids"]
+                    if len(duffel_pax_ids) < pax_count:
+                        return None, "Airline offer passenger count mismatch. Please click Search Flights again."
 
-                passengers_body = []
-                for idx, p in enumerate(passengers):
-                    parts = p["name"].strip().split(maxsplit=1)
-                    given_name = parts[0] if parts else "Passenger"
-                    family_name = parts[1] if len(parts) > 1 else parts[0]
+                    passengers_body = []
+                    for idx, p in enumerate(passengers):
+                        parts = p["name"].strip().split(maxsplit=1)
+                        given_name = parts[0] if parts else "Passenger"
+                        family_name = parts[1] if len(parts) > 1 else parts[0]
 
-                    pax_payload: Dict[str, Any] = {
-                        "id": duffel_pax_ids[idx],
-                        "given_name": given_name,
-                        "family_name": family_name,
-                        "email": p["email"].strip(),
-                        "born_on": "1990-01-01",
-                        "title": "mr",
-                        "gender": "m",
-                        "phone_number": "+46700000000",
-                    }
-                    passport = (p.get("passport_number") or "").strip().upper()
-                    if passport:
-                        pax_payload["identity_documents"] = [
-                            {
-                                "type": "passport",
-                                "unique_identifier": passport,
-                                "issuing_country_code": "SE",
-                                "expires_on": "2030-01-01",
-                            }
-                        ]
-                    passengers_body.append(pax_payload)
+                        pax_payload: Dict[str, Any] = {
+                            "id": duffel_pax_ids[idx],
+                            "given_name": given_name,
+                            "family_name": family_name,
+                            "email": p["email"].strip(),
+                            "born_on": "1990-01-01",
+                            "title": "mr",
+                            "gender": "m",
+                            "phone_number": "+46700000000",
+                        }
+                        passport = (p.get("passport_number") or "").strip().upper()
+                        if passport:
+                            pax_payload["identity_documents"] = [
+                                {
+                                    "type": "passport",
+                                    "unique_identifier": passport,
+                                    "issuing_country_code": "SE",
+                                    "expires_on": "2030-01-01",
+                                }
+                            ]
+                        passengers_body.append(pax_payload)
 
-                body = {
-                    "data": {
-                        "type": "instant",
-                        "selected_offers": [chosen_offer_id],
-                        "passengers": passengers_body,
-                        "payments": [
-                            {
-                                "type": "balance",
-                                "amount": offer_meta["total_amount"],
-                                "currency": offer_meta["total_currency"],
-                            }
-                        ],
-                    }
-                }
+                    return {
+                        "data": {
+                            "type": "instant",
+                            "selected_offers": [sel_offer_id],
+                            "passengers": passengers_body,
+                            "payments": [
+                                {
+                                    "type": "balance",
+                                    "amount": meta["total_amount"],
+                                    "currency": meta["total_currency"],
+                                }
+                            ],
+                        }
+                    }, None
+
+                body, build_err = _build_order_body(chosen_offer_id, offer_meta)
+                if build_err:
+                    return None, build_err
 
                 r_order = client.post(
                     f"{DUFFEL_BASE}/air/orders",
                     json=body,
                     headers=_headers(self.token),
                 )
+
+                # Automatic 1-retry resilience for sandbox price_changed or offer_request_already_booked
+                if r_order.status_code == 422:
+                    try:
+                        err_code = ((r_order.json().get("errors") or [{}])[0].get("code") or "").lower()
+                    except Exception:
+                        err_code = ""
+
+                    retried = False
+                    if err_code == "price_changed":
+                        r_refetch = client.get(
+                            f"{DUFFEL_BASE}/air/offers/{chosen_offer_id}",
+                            headers=_headers(self.token),
+                        )
+                        if r_refetch.status_code < 400:
+                            odata = r_refetch.json()["data"]
+                            offer_meta = {
+                                "total_amount": str(odata["total_amount"]),
+                                "total_currency": odata["total_currency"],
+                                "passenger_ids": [p["id"] for p in odata.get("passengers", [])],
+                            }
+                            retried = True
+                    elif err_code in ("offer_request_already_booked", "offer_expired", "offer_no_longer_available"):
+                        fresh_offer = self._find_matching_group_offer(
+                            slices=slices,
+                            passenger_count=pax_count,
+                            target_flight_numbers=target_flight_numbers,
+                        )
+                        if fresh_offer:
+                            chosen_offer_id = fresh_offer["id"]
+                            offer_meta = {
+                                "total_amount": str(fresh_offer["total_amount"]),
+                                "total_currency": fresh_offer["total_currency"],
+                                "passenger_ids": [p["id"] for p in fresh_offer.get("passengers", [])],
+                            }
+                            retried = True
+
+                    if retried:
+                        body, build_err = _build_order_body(chosen_offer_id, offer_meta)
+                        if build_err:
+                            return None, build_err
+                        r_order = client.post(
+                            f"{DUFFEL_BASE}/air/orders",
+                            json=body,
+                            headers=_headers(self.token),
+                        )
+
                 if r_order.status_code >= 400:
                     err_msg = _extract_duffel_error(r_order)
                     logger.error("Duffel order creation failed (%s): %s", r_order.status_code, err_msg)
