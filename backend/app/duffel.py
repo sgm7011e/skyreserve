@@ -124,7 +124,7 @@ def _extract_duffel_error(response: httpx.Response) -> str:
                 pass
 
         if code == "airline_internal":
-            messages.append("This airline's test connector returned an internal error in Duffel Sandbox. Please pick another airline (e.g. BA, IB, LH, D8, or ZZ).")
+            messages.append("This airline's test connector returned an internal error in Duffel Sandbox. Click Search Flights to refresh and pick another airline (e.g. BA, IB, LH, D8, or ZZ).")
         elif code in ("offer_expired", "offer_no_longer_available", "offer_request_already_booked") or "expired" in msg.lower():
             messages.append("This flight offer has expired or was just booked. Please click Search Flights to refresh availability.")
         elif code == "price_changed":
@@ -210,20 +210,24 @@ class DuffelAdapter:
                 )
                 r.raise_for_status()
                 offers = r.json().get("data", {}).get("offers", [])
-                # In Duffel test sandbox, Travelport SK consistently fails orders with 502 airline_internal.
-                # Filter SK out when other working airlines exist on the route.
+                # In Duffel test sandbox, Travelport SK (502 airline_internal) and EW (422 offer_no_longer_available)
+                # consistently fail orders. Filter them out across all slices when working carriers exist.
+                def _is_broken_sandbox_offer(offer: Dict[str, Any]) -> bool:
+                    broken = {"SK", "EW"}
+                    if (offer.get("owner") or {}).get("iata_code") in broken:
+                        return True
+                    for sl in offer.get("slices") or []:
+                        for seg in sl.get("segments") or []:
+                            op = (seg.get("operating_carrier") or {}).get("iata_code")
+                            mk = (seg.get("marketing_carrier") or {}).get("iata_code")
+                            if op in broken or mk in broken:
+                                return True
+                    return False
+
                 if self.token and self.token.startswith("duffel_test_") and offers:
-                    non_sk = [
-                        o for o in offers
-                        if (o.get("owner") or {}).get("iata_code") != "SK"
-                        and (
-                            ((o.get("slices") or [{}])[0].get("segments") or [{}])[0]
-                            .get("operating_carrier", {})
-                            .get("iata_code")
-                        ) != "SK"
-                    ]
-                    if non_sk:
-                        offers = non_sk
+                    working_offers = [o for o in offers if not _is_broken_sandbox_offer(o)]
+                    if working_offers:
+                        offers = working_offers
                 for offer in offers:
                     self._cache_offer(offer)
                 return offers
