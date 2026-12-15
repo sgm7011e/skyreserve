@@ -905,10 +905,8 @@ def cancel_booking(
         if not shared:
             ok = duffel_adapter.cancel_order(booking.duffel_order_id)
             if not ok:
-                import logging
-                logging.getLogger(__name__).warning(
-                    "Duffel cancellation failed for order %s — local record still cancelled.",
-                    booking.duffel_order_id
+                raise HTTPException(
+                    status_code=502, detail="Airline cancellation failed. Booking remains confirmed."
                 )
 
     booking.status = "CANCELLED"
