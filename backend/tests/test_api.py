@@ -156,3 +156,35 @@ def test_roundtrip_search(client):
         f"&date={date}&return_date={date}"
     )
     assert response.status_code == 200
+
+def test_checkin_ownership(client, headers):
+    flight = client.get("/api/flights").json()[0]
+    details = client.get(f"/api/flights/{flight['id']}").json()
+    seat = next(s for s in details["all_seats"]
+                if s not in details["booked_seats"])
+
+    response = client.post("/api/bookings", headers=headers, json={
+        "flight_id": flight["id"],
+        "passenger_name": "Security Test",
+        "passenger_email": "security@example.com",
+        "passport_number": "AB123456",
+        "seat_number": seat
+    })
+    assert response.status_code == 201
+
+    booking = response.json()
+    payload = {
+        "booking_ref": booking["booking_ref"],
+        "last_name": "Test"
+    }
+
+    other = {"Authorization": "Bearer another-user"}
+
+    assert client.post("/api/checkin/lookup", json=payload,
+                       headers=other).status_code == 404
+
+    assert client.post("/api/checkin/confirm", json=payload,
+                       headers=other).status_code == 404
+
+    assert client.post("/api/checkin/lookup", json=payload,
+                       headers=headers).status_code == 200
