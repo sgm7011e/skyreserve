@@ -45,7 +45,7 @@ flowchart LR
         Argo[Argo CD] -->|Auto-Sync| Backend
         GHCR -.->|Pull Images| Backend
     end
-    
+
 ## Database Design (REQ8 & REQ9)
 
 ### Database Choice
@@ -83,3 +83,27 @@ have a null flight_id. The user_id identifies the Keycloak user.
 
 A partial unique index prevents duplicate confirmed seat
 reservations for the same flight.
+
+## Load Testing and Performance Analysis (REQ17 & REQ18)
+
+The script `scripts/load_test.py` simulates concurrent flight
+search requests against the local Docker system in mock mode.
+Each concurrency level executes 100 requests.
+
+| Users | Avg latency (ms) | P95 (ms) | Requests/s | Failures |
+|---|---|---|---|---|
+| 1 | 8.32 | 11.72 | 118.95 | 0 |
+| 5 | 35.26 | 48.87 | 138.90 | 0 |
+| 10 | 67.10 | 95.92 | 140.32 | 0 |
+| 20 | 122.20 | 171.99 | 148.01 | 0 |
+
+All 400 requests succeeded. Throughput increased by 24.4%
+between 1 and 20 concurrent users, while latency increased.
+
+Throughput begins to plateau after 5 concurrent users,
+suggesting processing or database resource contention.
+CPU and database monitoring would be needed to confirm
+the exact bottleneck.
+
+Potential improvements include horizontal backend scaling,
+database query optimisation and caching.
