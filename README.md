@@ -45,3 +45,41 @@ flowchart LR
         Argo[Argo CD] -->|Auto-Sync| Backend
         GHCR -.->|Pull Images| Backend
     end
+    
+## Database Design (REQ8 & REQ9)
+
+### Database Choice
+PostgreSQL was selected because flights and bookings contain
+structured, related data. It supports ACID transactions, row
+locking and unique indexes to prevent double booking.
+
+### Database Schema
+
+```mermaid
+erDiagram
+    FLIGHTS ||--o{ BOOKINGS : has
+    FLIGHTS {
+        int id PK
+        string flight_number
+        string origin
+        string destination
+        datetime departure_time
+        int available_seats
+    }
+    BOOKINGS {
+        int id PK
+        int flight_id FK
+        string user_id
+        string booking_ref
+        string seat_number
+        string status
+        boolean checked_in
+    }
+```
+
+One local flight can have multiple bookings. Each booking
+references a local flight, while external Duffel bookings may
+have a null flight_id. The user_id identifies the Keycloak user.
+
+A partial unique index prevents duplicate confirmed seat
+reservations for the same flight.
