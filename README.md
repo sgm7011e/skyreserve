@@ -107,3 +107,41 @@ the exact bottleneck.
 
 Potential improvements include horizontal backend scaling,
 database query optimisation and caching.
+
+## Security and Privacy
+
+### SQL Injection and XSS Protection (REQ21)
+SQLAlchemy uses parameterised queries to reduce SQL injection
+risks. React escapes rendered text by default to reduce XSS
+risks. FastAPI also validates incoming request data.
+
+### Certificate Management (REQ23)
+Traefik handles external HTTPS connections. cert-manager
+is configured to obtain and automatically renew TLS certificates
+through the Let's Encrypt ClusterIssuer. Certificates are
+stored in Kubernetes Secrets and used by Ingress.
+
+### GDPR Considerations (REQ24)
+SkyReserve processes passenger names, emails, passport numbers
+and booking information for reservation purposes. The system
+should follow GDPR principles of data minimisation, transparency
+and storage limitation.
+
+### Data Privacy Measures (REQ25)
+Keycloak handles authentication, while JWT verification and
+booking ownership checks restrict access to booking data.
+HTTPS protects external communications.
+
+Privacy limitations include cross-account check-in access,
+the absence of automated data retention and deletion policies,
+and the lack of a dedicated privacy notice.
+
+### Ethical Analysis (REQ26)
+Passenger information must be handled responsibly to prevent
+identity theft, unauthorised disclosure and misuse. Only
+necessary information should be collected. Access restrictions,
+limited retention and transparent privacy notices help protect
+passengers and maintain trust.
+
+Reference:
+https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/principles-gdpr_en
