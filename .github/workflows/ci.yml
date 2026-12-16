@@ -2,7 +2,8 @@ name: CI Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+  pull_request:
 
 jobs:
   build:
@@ -12,6 +13,9 @@ jobs:
 
       - name: Build Backend Docker Image
         run: docker build -t skyreserve-backend ./backend
+
+      - name: Run Backend Tests
+        run: docker run --rm -v "${{ github.workspace }}/backend/tests:/app/tests" skyreserve-backend python -m pytest --cov=app --cov-fail-under=50
 
       - name: Build Frontend Docker Image
         run: docker build -t skyreserve-frontend ./frontend
