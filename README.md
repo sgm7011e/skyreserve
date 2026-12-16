@@ -128,14 +128,11 @@ should follow GDPR principles of data minimisation, transparency
 and storage limitation.
 
 ### Data Privacy Measures (REQ25)
-Keycloak handles authentication, while JWT verification and
-booking ownership checks restrict access to booking data.
-HTTPS protects external communications.
+Booking lookup, check-in and cancellation are restricted to
+the booking owner or an administrator.
 
-Privacy limitations include cross-account check-in access,
-the absence of automated data retention and deletion policies,
-and the lack of a dedicated privacy notice.
-
+Remaining privacy limitations include the absence of automated
+retention and deletion policies and a dedicated privacy notice.
 ### Ethical Analysis (REQ26)
 Passenger information must be handled responsibly to prevent
 identity theft, unauthorised disclosure and misuse. Only

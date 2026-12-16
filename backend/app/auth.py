@@ -14,7 +14,7 @@ KEYCLOAK_URL = os.getenv("KEYCLOAK_URL", "http://localhost:8180").rstrip("/")
 KEYCLOAK_INTERNAL_URL = os.getenv("KEYCLOAK_INTERNAL_URL", KEYCLOAK_URL).rstrip("/")
 KEYCLOAK_REALM = os.getenv("KEYCLOAK_REALM", "skyreserve")
 KEYCLOAK_AUDIENCE = os.getenv("KEYCLOAK_AUDIENCE", "skyreserve-api")
-DISABLE_AUTH = os.getenv("DISABLE_AUTH", "true").lower() in ("true", "1", "yes")
+DISABLE_AUTH = os.getenv("DISABLE_AUTH", "false").lower() in ("true", "1", "yes")
 INSECURE = os.getenv("INSECURE", "true").lower() in ("true", "1", "yes")
 
 KEYCLOAK_ISSUER = f"{KEYCLOAK_URL}/realms/{KEYCLOAK_REALM}"

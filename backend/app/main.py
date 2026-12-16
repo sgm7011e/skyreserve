@@ -704,7 +704,10 @@ def _reserve_legs(
     return [_booking_to_response(b) for b in created_bookings]
 
 
-@app.post("/api/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED, tags=["Bookings"])
+@app.post("/api/bookings", response_model=BookingResponse, status_code=status.HTTP_201_CREATED, tags=["Bookings"],
+          responses={400: {"description": "Invalid booking"},
+                     401: {"description": "Unauthorised"},
+                     409: {"description": "Booking conflict"}})
 def create_booking(
     payload: BookingCreateRequest,
     current_user: UserProfile = Depends(get_current_user),
@@ -772,7 +775,7 @@ def _matches_last_name(full_name: str, target_last_name: str) -> bool:
     return False
 
 
-def _find_bundled_bookings(db: Session, booking_ref: str, last_name: str) -> List[Booking]:
+def _find_bundled_bookings(db: Session, booking_ref: str, last_name: str, current_user: UserProfile) -> List[Booking]:
     ref = (booking_ref or "").strip().upper()
     lname = (last_name or "").strip()
     if not ref or not lname:
@@ -783,6 +786,9 @@ def _find_bundled_bookings(db: Session, booking_ref: str, last_name: str) -> Lis
         Booking.status != "FAILED",
     ).order_by(Booking.departure_time.asc(), Booking.id.asc()).all()
 
+        # REQ20: Restrict booking access to the owner or admin
+    if current_user.role != "admin":
+        rows = [b for b in rows if b.user_id == current_user.user_id]
     if not rows or not any(_matches_last_name(b.passenger_name, lname) for b in rows):
         raise HTTPException(
             status_code=404,
@@ -798,7 +804,7 @@ def lookup_checkin_booking(
     db: Session = Depends(get_db),
 ):
     """Find all flights & passengers under a Booking Reference using any passenger's last name."""
-    rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name)
+    rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name, current_user)
     return [_booking_to_response(b) for b in rows]
 
 
@@ -809,7 +815,7 @@ def confirm_checkin(
     db: Session = Depends(get_db),
 ):
     """Check in selected (or all eligible) passengers/flights within the 24h pre-departure window."""
-    rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name)
+    rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name, current_user)
     target_ids = set(payload.booking_ids) if payload.booking_ids else None
 
     confirmed_targets = [
@@ -861,7 +867,10 @@ def confirm_checkin(
     return [_booking_to_response(b) for b in rows]
 
 
-@app.delete("/api/bookings/{booking_id}", response_model=MessageResponse, tags=["Bookings"])
+@app.delete("/api/bookings/{booking_id}", response_model=MessageResponse, tags=["Bookings"],
+            responses={401: {"description": "Unauthorised"},
+                       403: {"description": "Forbidden"},
+                       404: {"description": "Booking not found"}})
 def cancel_booking(
     booking_id: int,
     current_user: UserProfile = Depends(get_current_user),
@@ -875,15 +884,14 @@ def cancel_booking(
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
 
-    if booking.status == "CANCELLED":
-        return MessageResponse(message="Booking is already cancelled", status="CANCELLED")
-
     # Owner-only or admin RBAC enforcement (matching Tutorial 12 Part 3)
     if booking.user_id != current_user.user_id and current_user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: You can only cancel your own bookings",
         )
+    if booking.status == "CANCELLED":
+            return MessageResponse(message="Booking is already cancelled", status="CANCELLED")
 
     dep = booking.flight.departure_time if booking.flight is not None else (booking.departure_time or booking.created_at)
     arr = booking.flight.arrival_time if booking.flight is not None else booking.arrival_time
@@ -917,7 +925,9 @@ def cancel_booking(
     return MessageResponse(message="Booking cancelled successfully. Seat restored.", status="CANCELLED")
 
 
-@app.post("/api/admin/reset", response_model=MessageResponse, tags=["Admin"])
+@app.post("/api/admin/reset", response_model=MessageResponse, tags=["Admin"],
+          responses={401: {"description": "Unauthorised"},
+                     403: {"description": "Admin required"}})
 def reset_database(
     current_user: UserProfile = Depends(get_current_user),
     db: Session = Depends(get_db),
