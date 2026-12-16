@@ -46,6 +46,7 @@ flowchart LR
         GHCR -.->|Pull Images| Backend
     end
 
+```
 ## Database Design (REQ8 & REQ9)
 
 ### Database Choice
