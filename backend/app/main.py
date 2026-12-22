@@ -176,12 +176,12 @@ def _compute_flight_lifecycle(
     """
     Compute lifecycle state for a booking:
     Returns (flight_status, can_checkin, can_cancel, checkin_opens_at).
-    - Check-in opens 24h before departure and closes at departure.
+    - Check-in opens 1h before departure and closes at departure.
     - Past/ongoing flights cannot be checked in or cancelled.
     """
     now = _now_local()
     arr_dt = arr or (dep + timedelta(hours=2))
-    checkin_opens_at = dep - timedelta(hours=24)
+    checkin_opens_at = dep - timedelta(hours=1)
 
     if status_val == "CANCELLED":
         return ("CANCELLED", False, False, None)
@@ -764,10 +764,13 @@ def get_my_bookings(
 # ---------------------------------------------------------------------------
 
 def _matches_last_name(full_name: str, target_last_name: str) -> bool:
-    parts = (full_name or "").strip().split()
+    cleaned = (full_name or "").strip()
+    parts = cleaned.split()
     if not parts:
         return False
     target = target_last_name.strip().lower()
+    if cleaned.lower() == target:
+        return True
     if parts[-1].lower() == target:
         return True
     if len(parts) >= 2 and " ".join(parts[1:]).lower() == target:
@@ -783,7 +786,9 @@ def _find_bundled_bookings(
     current_user: UserProfile,
 ) -> List[Booking]:
     ref = (booking_ref or "").strip().upper()
+    ref_clean = re.sub(r"\s+", "", ref)
     fn = (flight_number or "").strip().upper()
+    fn_clean = re.sub(r"\s+", "", fn)
     lname = (last_name or "").strip()
     if (not ref and not fn) or not lname:
         raise HTTPException(
@@ -796,23 +801,44 @@ def _find_bundled_bookings(
         .outerjoin(Flight, Booking.flight_id == Flight.id)
         .filter(Booking.status != "FAILED")
     )
-    fn_filter = or_(func.upper(Booking.flight_number) == fn, func.upper(Flight.flight_number) == fn)
 
     if ref and fn:
-        query = query.filter(func.upper(Booking.booking_ref) == ref, fn_filter)
+        query = query.filter(
+            func.upper(Booking.booking_ref) == ref,
+            or_(func.upper(Booking.flight_number) == fn_clean, func.upper(Flight.flight_number) == fn_clean),
+        )
     elif ref:
-        query = query.filter(func.upper(Booking.booking_ref) == ref)
+        query = query.filter(
+            or_(
+                func.upper(Booking.booking_ref) == ref,
+                func.upper(Booking.flight_number) == ref_clean,
+                func.upper(Flight.flight_number) == ref_clean,
+            )
+        )
     else:
-        query = query.filter(fn_filter)
+        query = query.filter(
+            or_(
+                func.upper(Booking.flight_number) == fn_clean,
+                func.upper(Flight.flight_number) == fn_clean,
+                func.upper(Booking.booking_ref) == fn,
+            )
+        )
 
-    rows = query.order_by(Booking.departure_time.asc(), Booking.id.asc()).all()
+    all_rows = query.order_by(Booking.departure_time.asc(), Booking.id.asc()).all()
 
     # REQ20: Restrict booking access to the owner or admin
     if current_user.role != "admin":
-        rows = [b for b in rows if b.user_id == current_user.user_id]
+        rows = [b for b in all_rows if b.user_id == current_user.user_id]
+    else:
+        rows = all_rows
 
     matching_refs = {b.booking_ref for b in rows if _matches_last_name(b.passenger_name, lname)}
     if not matching_refs:
+        if any(_matches_last_name(b.passenger_name, lname) for b in all_rows):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This booking belongs to a different account. Sign in with the account used to book it."
+            )
         raise HTTPException(
             status_code=404,
             detail="No booking found matching that Booking Reference / Flight Number and Passenger Last Name."
@@ -837,7 +863,7 @@ def confirm_checkin(
     current_user: UserProfile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Check in selected (or all eligible) passengers/flights within the 24h pre-departure window."""
+    """Check in selected (or all eligible) passengers/flights within the 1h pre-departure window."""
     rows = _find_bundled_bookings(db, payload.booking_ref, payload.flight_number, payload.last_name, current_user)
     target_ids = set(payload.booking_ids) if payload.booking_ids else None
 
@@ -869,7 +895,7 @@ def confirm_checkin(
             reasons.append(f"Flight {b.flight_number or ''} is currently ongoing and check-in has closed.")
         elif flight_status == "SCHEDULED" and opens_at is not None:
             reasons.append(
-                f"Check-in for {b.flight_number or 'this flight'} opens 24 hours before departure ({opens_at.strftime('%Y-%m-%d %H:%M')})."
+                f"You can't check in yet — check-in for {b.flight_number or 'this flight'} is only allowed 1 hour before departure (opens {opens_at.strftime('%Y-%m-%d %H:%M')})."
             )
         elif b.checked_in:
             reasons.append(f"Seat {b.seat_number} on {b.flight_number or 'flight'} is already checked in.")

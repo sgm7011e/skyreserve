@@ -901,20 +901,53 @@ export default function App() {
                       {checkinResults.length} bundled ticket{checkinResults.length > 1 ? 's' : ''}
                     </div>
                   </div>
-                  {checkinResults.some(b => b.can_checkin) && (
-                    <button
-                      className="btn-primary"
-                      disabled={checkinConfirming}
-                      onClick={() => handleConfirmCheckin(null)}
-                    >
-                      {checkinConfirming ? 'Checking In...' : 'Check In Eligible Flights'}
-                    </button>
-                  )}
+                  {checkinResults.some(b => !b.checked_in && b.status === 'CONFIRMED') && (() => {
+                    const anyReady = checkinResults.some(b => b.can_checkin);
+                    const hasScheduled = checkinResults.some(b => !b.checked_in && b.flight_status === 'SCHEDULED');
+                    const bulkTitle = anyReady
+                      ? 'Check in all eligible flights'
+                      : hasScheduled
+                        ? 'Check-in is only allowed 1hr before departure'
+                        : 'Check-in is closed for past or ongoing flights';
+                    return (
+                      <span title={bulkTitle} style={{ display: 'inline-block', cursor: anyReady ? 'pointer' : 'not-allowed' }}>
+                        <button
+                          className="btn-primary"
+                          disabled={!anyReady || checkinConfirming}
+                          onClick={() => handleConfirmCheckin(null)}
+                        >
+                          {checkinConfirming ? 'Checking In...' : 'Check In Eligible Flights'}
+                        </button>
+                      </span>
+                    );
+                  })()}
                 </div>
+
+                {checkinResults.some(b => !b.checked_in && b.flight_status === 'SCHEDULED') && !checkinResults.some(b => b.can_checkin) && (
+                  <div style={{
+                    background: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    color: '#92400e',
+                    padding: '0.75rem 1rem',
+                    borderRadius: 8,
+                    fontSize: '0.88rem',
+                    fontWeight: 600,
+                    marginBottom: '1rem',
+                  }}>
+                    ⏳ You can&apos;t check in yet — check-in is only allowed 1 hour before departure.
+                  </div>
+                )}
 
                 <div className="bookings-list">
                   {checkinResults.map(b => {
                     const badge = getFlightLifecycleBadge(b);
+                    const disabledReason = b.flight_status === 'SCHEDULED'
+                      ? 'Check-in is only allowed 1hr before departure'
+                      : b.flight_status === 'ONGOING'
+                        ? 'Flight is ongoing — check-in closed'
+                        : b.flight_status === 'COMPLETED'
+                          ? 'Flight has completed — check-in unavailable'
+                          : 'Booking cancelled';
                     return (
                     <div
                       key={b.id}
@@ -978,28 +1011,25 @@ export default function App() {
                           )}
                           {!b.checked_in && b.flight_status === 'SCHEDULED' && b.checkin_opens_at && (
                             <div style={{ gridColumn: '1 / -1', color: '#64748b', fontSize: '0.8rem' }}>
-                              Check-in opens 24h before departure: <strong>{formatDate(b.checkin_opens_at)} at {formatTime(b.checkin_opens_at)}</strong>
+                              Check-in opens 1h before departure: <strong>{formatDate(b.checkin_opens_at)} at {formatTime(b.checkin_opens_at)}</strong>
                             </div>
                           )}
                         </div>
                       </div>
 
-                      {b.can_checkin ? (
-                        <button
-                          className="btn-primary"
-                          style={{ height: '38px', padding: '0 1rem', whiteSpace: 'nowrap' }}
-                          disabled={checkinConfirming}
-                          onClick={() => handleConfirmCheckin([b.id])}
+                      {!b.checked_in && (
+                        <span
+                          title={b.can_checkin ? 'Check in now' : disabledReason}
+                          style={{ display: 'inline-block', cursor: b.can_checkin ? 'pointer' : 'not-allowed' }}
                         >
-                          Check In
-                        </button>
-                      ) : !b.checked_in && b.status === 'CONFIRMED' && (
-                        <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                          {b.flight_status === 'COMPLETED'
-                            ? 'Flight completed'
-                            : b.flight_status === 'ONGOING'
-                              ? 'Flight ongoing'
-                              : 'Opens 24h prior'}
+                          <button
+                            className="btn-primary"
+                            style={{ height: '38px', padding: '0 1rem', whiteSpace: 'nowrap' }}
+                            disabled={!b.can_checkin || checkinConfirming}
+                            onClick={() => handleConfirmCheckin([b.id])}
+                          >
+                            Check In
+                          </button>
                         </span>
                       )}
                     </div>
