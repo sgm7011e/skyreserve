@@ -518,12 +518,21 @@ export default function App() {
     }
   };
 
-  // Online Check-In Lookup & Confirm (works across any user account)
-  const performCheckinLookup = async (refInput, lastNameInput) => {
-    const ref = refInput.trim().toUpperCase();
+  // Online Check-In Lookup & Confirm (by Booking Reference OR Flight Number + Last Name)
+  const buildCheckinQuery = (inputVal) => {
+    const cleaned = (inputVal || '').trim().toUpperCase();
+    if (!cleaned) return {};
+    if (cleaned.startsWith('BK-')) {
+      return { booking_ref: cleaned, flight_number: null };
+    }
+    return { booking_ref: null, flight_number: cleaned };
+  };
+
+  const performCheckinLookup = async (refOrFlightInput, lastNameInput) => {
+    const cleaned = refOrFlightInput.trim().toUpperCase();
     const lname = lastNameInput.trim();
-    if (!ref || !lname) {
-      showToast('Enter both Booking Reference and a Passenger Last Name.', 'error');
+    if (!cleaned || !lname) {
+      showToast('Enter a Booking Reference or Flight Number, plus Passenger Last Name.', 'error');
       return;
     }
     setCheckinLoading(true);
@@ -531,7 +540,7 @@ export default function App() {
       const res = await authFetch('/api/checkin/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ booking_ref: ref, last_name: lname }),
+        body: JSON.stringify({ ...buildCheckinQuery(cleaned), last_name: lname }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Booking not found');
@@ -552,11 +561,14 @@ export default function App() {
   const handleConfirmCheckin = async (bookingIds = null) => {
     setCheckinConfirming(true);
     try {
+      const queryFields = checkinResults?.[0]?.booking_ref
+        ? { booking_ref: checkinResults[0].booking_ref, flight_number: null }
+        : buildCheckinQuery(checkinRef);
       const res = await authFetch('/api/checkin/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          booking_ref: checkinRef.trim().toUpperCase(),
+          ...queryFields,
           last_name: checkinLastName.trim(),
           booking_ids: bookingIds,
         }),
@@ -840,18 +852,18 @@ export default function App() {
         <>
           <section className="hero-banner">
             <h1>Online Check-In</h1>
-            <p>Check in with your Booking Reference and any passenger&apos;s last name — works from any account</p>
+            <p>Check in using your Booking Reference or Flight Number and a passenger&apos;s last name</p>
           </section>
 
-          <div className="search-box-container" style={{ maxWidth: '720px' }}>
+          <div className="search-box-container" style={{ maxWidth: '760px' }}>
             <form className="search-card" onSubmit={handleCheckinLookupSubmit}>
-              <div className="search-grid" style={{ gridTemplateColumns: '1fr 1fr auto' }}>
+              <div className="search-grid" style={{ gridTemplateColumns: '1.2fr 1fr auto' }}>
                 <div className="input-group">
-                  <label>Booking Reference</label>
+                  <label>Booking Reference or Flight No.</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. BK-A1B2C3"
+                    placeholder="e.g. BK-A1B2C3 or BA781"
                     value={checkinRef}
                     onChange={e => setCheckinRef(e.target.value.toUpperCase())}
                     style={{ textTransform: 'uppercase' }}
@@ -877,7 +889,7 @@ export default function App() {
           <main className="main-container" style={{ maxWidth: '780px' }}>
             {!checkinResults ? (
               <div style={{ background: 'white', padding: '2.5rem', textAlign: 'center', borderRadius: 12, border: '1px solid #e2e8f0', color: '#64748b' }}>
-                Enter your <strong>Booking Reference</strong> (e.g. <code>BK-XXXXXX</code>) and <strong>any passenger&apos;s last name</strong> from the reservation to retrieve all bundled flights and check in.
+                Enter your <strong>Booking Reference</strong> (e.g. <code>BK-XXXXXX</code>) or <strong>Flight Number</strong> (e.g. <code>BA781</code>) and <strong>a passenger&apos;s last name</strong> to retrieve your tickets and check in.
               </div>
             ) : (
               <div style={{ background: 'white', borderRadius: 12, border: '1px solid #e2e8f0', padding: '1.5rem' }}>

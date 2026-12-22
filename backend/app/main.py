@@ -775,26 +775,49 @@ def _matches_last_name(full_name: str, target_last_name: str) -> bool:
     return False
 
 
-def _find_bundled_bookings(db: Session, booking_ref: str, last_name: str, current_user: UserProfile) -> List[Booking]:
+def _find_bundled_bookings(
+    db: Session,
+    booking_ref: Optional[str],
+    flight_number: Optional[str],
+    last_name: str,
+    current_user: UserProfile,
+) -> List[Booking]:
     ref = (booking_ref or "").strip().upper()
+    fn = (flight_number or "").strip().upper()
     lname = (last_name or "").strip()
-    if not ref or not lname:
-        raise HTTPException(status_code=400, detail="Booking reference and passenger last name are required.")
+    if (not ref and not fn) or not lname:
+        raise HTTPException(
+            status_code=400,
+            detail="Booking reference or flight number, and passenger last name are required.",
+        )
 
-    rows = db.query(Booking).filter(
-        func.upper(Booking.booking_ref) == ref,
-        Booking.status != "FAILED",
-    ).order_by(Booking.departure_time.asc(), Booking.id.asc()).all()
+    query = (
+        db.query(Booking)
+        .outerjoin(Flight, Booking.flight_id == Flight.id)
+        .filter(Booking.status != "FAILED")
+    )
+    fn_filter = or_(func.upper(Booking.flight_number) == fn, func.upper(Flight.flight_number) == fn)
 
-        # REQ20: Restrict booking access to the owner or admin
+    if ref and fn:
+        query = query.filter(func.upper(Booking.booking_ref) == ref, fn_filter)
+    elif ref:
+        query = query.filter(func.upper(Booking.booking_ref) == ref)
+    else:
+        query = query.filter(fn_filter)
+
+    rows = query.order_by(Booking.departure_time.asc(), Booking.id.asc()).all()
+
+    # REQ20: Restrict booking access to the owner or admin
     if current_user.role != "admin":
         rows = [b for b in rows if b.user_id == current_user.user_id]
-    if not rows or not any(_matches_last_name(b.passenger_name, lname) for b in rows):
+
+    matching_refs = {b.booking_ref for b in rows if _matches_last_name(b.passenger_name, lname)}
+    if not matching_refs:
         raise HTTPException(
             status_code=404,
-            detail="No booking found matching that Booking Reference and Passenger Last Name."
+            detail="No booking found matching that Booking Reference / Flight Number and Passenger Last Name."
         )
-    return rows
+    return [b for b in rows if b.booking_ref in matching_refs]
 
 
 @app.post("/api/checkin/lookup", response_model=List[BookingResponse], tags=["Check-In"])
@@ -803,8 +826,8 @@ def lookup_checkin_booking(
     current_user: UserProfile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Find all flights & passengers under a Booking Reference using any passenger's last name."""
-    rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name, current_user)
+    """Find flights & passengers by Booking Reference or Flight Number plus a passenger's last name."""
+    rows = _find_bundled_bookings(db, payload.booking_ref, payload.flight_number, payload.last_name, current_user)
     return [_booking_to_response(b) for b in rows]
 
 
@@ -815,7 +838,7 @@ def confirm_checkin(
     db: Session = Depends(get_db),
 ):
     """Check in selected (or all eligible) passengers/flights within the 24h pre-departure window."""
-    rows = _find_bundled_bookings(db, payload.booking_ref, payload.last_name, current_user)
+    rows = _find_bundled_bookings(db, payload.booking_ref, payload.flight_number, payload.last_name, current_user)
     target_ids = set(payload.booking_ids) if payload.booking_ids else None
 
     confirmed_targets = [

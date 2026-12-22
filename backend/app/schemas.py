@@ -73,12 +73,14 @@ class BatchBookingCreateRequest(BaseModel):
 
 
 class CheckInLookupRequest(BaseModel):
-    booking_ref: str
+    booking_ref: Optional[str] = None
+    flight_number: Optional[str] = None
     last_name: str
 
 
 class CheckInConfirmRequest(BaseModel):
-    booking_ref: str
+    booking_ref: Optional[str] = None
+    flight_number: Optional[str] = None
     last_name: str
     booking_ids: Optional[List[int]] = None
 
