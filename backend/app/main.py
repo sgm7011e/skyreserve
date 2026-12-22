@@ -834,11 +834,6 @@ def _find_bundled_bookings(
 
     matching_refs = {b.booking_ref for b in rows if _matches_last_name(b.passenger_name, lname)}
     if not matching_refs:
-        if any(_matches_last_name(b.passenger_name, lname) for b in all_rows):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="This booking belongs to a different account. Sign in with the account used to book it."
-            )
         raise HTTPException(
             status_code=404,
             detail="No booking found matching that Booking Reference / Flight Number and Passenger Last Name."
