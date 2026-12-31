@@ -1044,8 +1044,7 @@ export default function App() {
         <>
           {/* Hero Banner */}
           <section className="hero-banner">
-            <h1>Direct European Flight Booking</h1>
-            <p>Book one-way or return trips — solo or together with friends</p>
+            <h1>Quick and easy booking for direct flights across major cities in Europe!</h1>
           </section>
 
           {/* Search Filter Card */}
