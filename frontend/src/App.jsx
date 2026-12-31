@@ -805,7 +805,7 @@ export default function App() {
             }}
             onClick={() => setActivePage('flights')}
           >
-            <span>✈️ Flights</span>
+            <span>Flights</span>
           </button>
 
           <button
