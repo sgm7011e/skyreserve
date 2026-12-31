@@ -816,11 +816,11 @@ export default function App() {
             }}
             onClick={() => setActivePage('checkin')}
           >
-            <span>🛂 Check-In</span>
+            <span>Check-In</span>
           </button>
 
           <button className="nav-btn" onClick={() => setShowMyBookings(true)}>
-            <span>📋 My Bookings ({myBookings.filter(b => b.status === 'CONFIRMED').length})</span>
+            <span>My Bookings ({myBookings.filter(b => b.status === 'CONFIRMED').length})</span>
           </button>
 
           <div className="user-badge">
